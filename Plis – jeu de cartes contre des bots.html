@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Plis">
+<meta name="theme-color" content="#0a3a2b">
+<title>Plis – jeu de cartes contre des bots</title>
+<style>
+:root{--felt:#17724a;--felt2:#093528;--gold:#f4c95d;--panel:#10241b;--chip:#00000052}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+html,body{margin:0;height:100%;background:var(--felt2);color:#fff;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;overscroll-behavior:none;touch-action:manipulation}
+button{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{height:100dvh;display:flex;flex-direction:column;gap:8px;padding:calc(env(safe-area-inset-top) + 6px) 10px calc(env(safe-area-inset-bottom) + 8px);background:radial-gradient(ellipse at 50% 40%,var(--felt) 0%,var(--felt2) 80%);max-width:520px;margin:0 auto}
+/* barre du haut */
+#top{display:flex;align-items:center;gap:8px}
+.ib{background:var(--chip);border:0;border-radius:12px;height:38px;min-width:38px;padding:0 10px;font-size:15px;display:flex;align-items:center;justify-content:center;gap:5px}
+.ib[hidden]{display:none}
+#round{flex:1;text-align:center;line-height:1.15}
+#round b{font-size:15px}
+#round small{display:block;font-size:11px;opacity:.7}
+#trump{background:var(--chip);border-radius:12px;height:38px;padding:0 10px;display:flex;align-items:center;gap:6px;font-size:11px;line-height:1.1}
+#trump .big{font-size:22px}
+#trump .r{color:#ff7a8a}
+/* joueurs */
+#players{display:grid;gap:5px}
+.pl{background:var(--chip);border-radius:12px;padding:5px 7px;display:flex;align-items:center;gap:7px;border:2px solid transparent;min-width:0}
+.pl.turn{border-color:var(--gold);box-shadow:0 0 12px #f4c95d66;animation:pulse 1.3s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 2px #f4c95d33}}
+.pl.me{background:#2b8f5f66}
+.av{width:28px;height:28px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
+.pl .in{min-width:0;line-height:1.25;font-size:12px}
+.pl .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.pl .st{font-size:11px;opacity:.85;white-space:nowrap}
+.pl .d{background:var(--gold);color:#222;border-radius:5px;padding:0 4px;font-size:9.5px;font-weight:800;margin-left:3px}
+.pl.compact .av{display:none}
+.pl.compact{padding:4px 6px}
+.pl.compact .in{font-size:11px}
+.pl.compact .st{font-size:10.5px}
+/* table */
+#table{flex:1;min-height:0;position:relative;border-radius:26px;background:radial-gradient(ellipse at center,#ffffff14,#00000026);box-shadow:inset 0 0 0 1.5px #ffffff22,inset 0 8px 30px #0004;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px;overflow:hidden}
+#msg{position:absolute;top:8px;left:0;right:0;text-align:center;font-size:13.5px;font-weight:600;color:var(--gold);padding:0 10px}
+#trick{display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:10px 8px;margin-top:14px}
+.slot{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;max-width:72px}
+.slot span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:72px;opacity:.85}
+.slot .card{animation:drop .22s ease-out}
+@keyframes drop{from{transform:translateY(-18px) scale(1.12);opacity:0}}
+.slot.win span{color:var(--gold);font-weight:700;opacity:1}
+.slot.win .card{box-shadow:0 0 0 3px var(--gold),0 0 14px #f4c95d99}
+#sumbox{text-align:center}
+#sumbox .big{font-size:34px;font-weight:700;letter-spacing:.5px}
+#sumbox .sub{font-size:12px;opacity:.75}
+/* annonces */
+#bid{background:var(--chip);border-radius:16px;padding:10px}
+#bid .q{font-size:13px;text-align:center;margin-bottom:8px}
+#bid .nums{display:flex;flex-wrap:wrap;gap:7px;justify-content:center}
+#bid button{min-width:46px;height:44px;border-radius:12px;border:0;background:#fff;color:#111;font-weight:700;font-size:17px;box-shadow:0 2px 0 #0004}
+#bid button:active{transform:translateY(1px)}
+#bid button:disabled{opacity:.22}
+#bid .note{font-size:11px;opacity:.8;margin-top:7px;text-align:center}
+/* main */
+#hand{display:flex;flex-direction:column;align-items:center;gap:6px;padding-top:16px}
+.hrow{display:flex;justify-content:center}
+/* cartes */
+.card{width:var(--cw);height:calc(var(--cw)*1.42);background:linear-gradient(#fff,#f1f1ee);color:#14171a;border-radius:calc(var(--cw)*.14);position:relative;box-shadow:0 2px 5px #0007;font-weight:700;flex:none;transition:transform .12s}
+.card .tl,.card .br{position:absolute;line-height:1;font-size:calc(var(--cw)*.3);text-align:center}
+.card .tl{top:calc(var(--cw)*.06);left:calc(var(--cw)*.08)}
+.card .br{bottom:calc(var(--cw)*.06);right:calc(var(--cw)*.08);transform:rotate(180deg)}
+.card .c{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:calc(var(--cw)*.52);opacity:.92}
+.red{color:#c8102e}
+.jk{color:#6a1b9a;background:linear-gradient(135deg,#fff,#efe3f7)}
+.card.trump{box-shadow:0 0 0 2px var(--gold),0 2px 5px #0007}
+.card.dim{filter:brightness(.55) saturate(.7);pointer-events:none}
+.card.sel{transform:translateY(-16px);box-shadow:0 0 0 3px var(--gold),0 6px 12px #0009}
+/* overlays */
+.ov{position:fixed;inset:0;background:#000c;display:flex;align-items:center;justify-content:center;padding:14px;z-index:9}
+.box{background:var(--panel);border-radius:20px;padding:18px;max-width:420px;width:100%;max-height:92dvh;overflow:auto;box-shadow:0 10px 40px #000a}
+.box h1{margin:0 0 4px;font-size:26px}
+.box h2{margin:0 0 10px;font-size:18px}
+.box p{margin:6px 0;font-size:13px;opacity:.85}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 0}
+.step{display:flex;align-items:center;gap:12px}
+.step button{width:42px;height:42px;border-radius:12px;border:0;background:#2a4a3a;font-size:22px}
+.step span{min-width:26px;text-align:center;font-size:20px;font-weight:700}
+.box input{background:#0006;border:1px solid #fff3;border-radius:10px;padding:9px 11px;color:#fff;font-size:16px;width:150px;-webkit-user-select:text;user-select:text}
+.go{width:100%;height:50px;border:0;border-radius:14px;background:var(--gold);color:#222;font-weight:700;font-size:17px;margin-top:10px}
+.go.alt{background:#2a4a3a;color:#fff}
+.stat{display:block}
+#stat{background:var(--chip);border-radius:12px;padding:6px 10px;font-size:12.5px;line-height:1.35}
+#stat .l{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#stat .l+.l{opacity:.85;font-size:12px;margin-top:1px}
+#stat .g{color:var(--gold);font-weight:700}#stat .w{color:#ff9aa6;font-weight:700}#stat .o{color:#7ee2a0;font-weight:700}
+.lv{display:flex;gap:6px}.lv button{flex:1;height:44px;border-radius:12px;border:0;background:#2a4a3a;font-weight:700;font-size:16px}.lv button.on{background:var(--gold);color:#222}
+.lt{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:12px 0}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:6px 4px;text-align:center}
+th:first-child,td:first-child{text-align:left}
+tr+tr td{border-top:1px solid #fff1}
+td.ok{color:#7ee2a0;font-weight:700}
+tr.me td:first-child{font-weight:700}
+</style>
+
+<div id="app">
+  <div id="top">
+    <button class="ib" onclick="askQuit()" aria-label="Menu">☰</button>
+    <div id="round"></div>
+    <button class="ib" id="lastbtn" onclick="showLast()" hidden>↺ Dernier pli</button>
+    <div id="trump"></div>
+  </div>
+  <div id="players"></div>
+  <div id="stat" hidden></div>
+  <div id="table">
+    <div id="msg"></div>
+    <div id="trick"></div>
+    <div id="sumbox" hidden></div>
+  </div>
+  <div id="bid" hidden></div>
+  <div id="hand"></div>
+</div>
+<div id="ov"></div>
+
+<script>
+const SU={S:'♠',H:'♥',D:'♦',C:'♣',J:'🃏'};
+const SN={S:'Pique',H:'Cœur',D:'Carreau',C:'Trèfle',J:'Joker'};
+const JN={1:'Petit',2:'Moyen',3:'Grand'};
+const RK=r=>({11:'V',12:'D',13:'R',14:'A'}[r]||String(r));
+const BOTS=['Alice','Bruno','Chloé','David','Emma','Félix','Gaëtan','Hélène','Ilyes','Julie','Karim','Léa'];
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const isRed=c=>c.s==='H'||c.s==='D';
+
+/* ---------- Paquet ---------- */
+function buildDeck(n){
+  let d=[];
+  const copies=(n===8||n===13)?2:1;
+  for(let k=0;k<copies;k++)for(const s of 'SHDC')for(let r=2;r<=14;r++)d.push({s,r});
+  if(n===11)[1,2,3].forEach(r=>d.push({s:'J',r}));
+  else if(n===6||n===9)[2,3].forEach(r=>d.push({s:'J',r}));
+  if(n===3)d=d.filter(c=>!(c.s==='C'&&c.r===2));
+  if(n===5||n===10)d=d.filter(c=>!(c.r===2&&(c.s==='S'||c.s==='C')));
+  if(n===7)d=d.filter(c=>!(c.r===2&&c.s!=='H'));
+  if(n===12)d=d.filter(c=>c.r!==2);
+  d.forEach((c,i)=>c.id=i);
+  return d;
+}
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+
+/* ---------- Règles ---------- */
+function strength(c,trump,led){return c.s===trump?100+c.r:(c.s===led?c.r:0);}
+/* suivre > couper > surcouper (si possible). Si on ne peut pas surcouper, on joue ce qu'on veut. */
+function legal(hand,trickCards,trump){
+  if(!trickCards.length)return hand;
+  const led=trickCards[0].s;
+  const fol=hand.filter(c=>c.s===led);
+  if(fol.length)return fol;
+  const tr=hand.filter(c=>c.s===trump);
+  if(!tr.length)return hand;
+  const inTr=trickCards.filter(c=>c.s===trump);
+  if(inTr.length){
+    const mx=Math.max(...inTr.map(c=>c.r));
+    const over=tr.filter(c=>c.r>mx);
+    return over.length?over:hand;
+  }
+  return tr;
+}
+function trickWinner(trick,trump){
+  const led=trick[0].card.s;let b=0,bs=strength(trick[0].card,trump,led);
+  for(let i=1;i<trick.length;i++){const s=strength(trick[i].card,trump,led);if(s>bs){bs=s;b=i;}}
+  return b;
+}
+
+/* ---------- Bots ---------- */
+const LEVELS=[
+ ['Débutant','Annonces approximatives, cartes jouées au hasard.'],
+ ['Facile','Se trompe souvent, joue sans vraie stratégie.'],
+ ['Moyen','Annonce correctement, stratégie simple.'],
+ ['Difficile','Compte les cartes jouées et sort ses cartes maîtresses.'],
+ ['Expert','Simule des dizaines de parties avant chaque décision.']];
+const NOISE=[1.8,1.0,0.4,0.15,0];
+const rand=a=>a[Math.floor(Math.random()*a.length)];
+function pCard(c,trump){
+  if(c.s==='J')return c.r===3?.85:c.r===2?.55:.3;
+  if(c.s===trump)return .1+.8*Math.pow((c.r-2)/12,1.3);
+  return c.r===14?.6:c.r===13?.3:c.r===12?.1:.02;
+}
+function estTricks(hand,trump,n,meanP){return hand.reduce((a,c)=>a+pCard(c,trump),0)/(n*meanP);}
+function botBid(seat,forbidden){
+  if(G.level===5)return expertBid(seat,forbidden);
+  const est=estTricks(G.hands[seat],G.trump.s,G.n,G.meanP)+(Math.random()*2-1)*NOISE[G.level-1];
+  let b=clamp(Math.round(est),0,G.hand);
+  if(b===forbidden){
+    const alts=[b-1,b+1].filter(x=>x>=0&&x<=G.hand&&x!==forbidden);
+    alts.sort((x,y)=>Math.abs(x-est)-Math.abs(y-est));
+    b=alts[0];
+  }
+  return b;
+}
+/* heuristique de base (niveaux 2-3, et simulations du niveau 5) */
+function hpick(ST,seat){
+  const hand=ST.hands[seat],tr=ST.trump;
+  const tc=ST.trick.map(t=>t.card);
+  const L=legal(hand,tc,tr);
+  if(L.length===1)return L[0];
+  const need=ST.bids[seat]-ST.won[seat];
+  const key=(c,led)=>strength(c,tr,led)*20+c.r;
+  if(!tc.length){
+    const s=[...L].sort((a,b)=>key(a,a.s)-key(b,b.s));
+    return need>0?s[s.length-1]:s[0];
+  }
+  const led=tc[0].s;
+  const best=Math.max(...tc.map(c=>strength(c,tr,led)));
+  const wins=L.filter(c=>strength(c,tr,led)>best);
+  const loses=L.filter(c=>strength(c,tr,led)<=best);
+  const asc=a=>[...a].sort((x,y)=>key(x,led)-key(y,led));
+  if(need>0){return wins.length?asc(wins)[0]:asc(L)[0];}
+  if(loses.length){const s=asc(loses);return s[s.length-1];}
+  return asc(L)[0];
+}
+/* niveau 4 : compte les cartes */
+function unseenCards(hand){
+  const mine=new Set(hand.map(c=>c.id)),pl=new Set(G.played.map(c=>c.id));
+  return G.deck.filter(c=>!mine.has(c.id)&&!pl.has(c.id));
+}
+function pick4(ST,seat){
+  const hand=ST.hands[seat],tr=ST.trump;
+  const tc=ST.trick.map(t=>t.card);
+  const L=legal(hand,tc,tr);
+  if(L.length===1)return L[0];
+  const need=ST.bids[seat]-ST.won[seat];
+  const unseen=unseenCards(hand);
+  const noTrumpLeft=!unseen.some(u=>u.s===tr);
+  const master=c=>!unseen.some(u=>u.s===c.s&&u.r>c.r)&&(c.s===tr||noTrumpLeft);
+  const key=(c,led)=>strength(c,tr,led)*20+c.r;
+  if(!tc.length){
+    const asc=[...L].sort((a,b)=>key(a,a.s)-key(b,b.s));
+    if(need<=0)return asc[0];
+    const ms=L.filter(master);
+    if(ms.length){const nt=ms.filter(c=>c.s!==tr);return (nt.length?nt:ms)[0];}
+    if(need>=hand.length)return asc[asc.length-1];
+    const nt=asc.filter(c=>c.s!==tr);
+    return nt.length?nt[nt.length-1]:asc[asc.length-1];
+  }
+  const led=tc[0].s;
+  const best=Math.max(...tc.map(c=>strength(c,tr,led)));
+  const wins=L.filter(c=>strength(c,tr,led)>best);
+  const loses=L.filter(c=>strength(c,tr,led)<=best);
+  const asc=a=>[...a].sort((x,y)=>key(x,led)-key(y,led));
+  if(need>0){
+    if(!wins.length)return asc(L)[0];
+    const w=asc(wins);
+    if(ST.n-tc.length-1===0)return w[0];
+    const m=w.find(master);if(m)return m;
+    const nw=w.filter(c=>c.s!==tr);
+    return nw.length?nw[nw.length-1]:w[0];
+  }
+  if(loses.length){const s=asc(loses);return s[s.length-1];}
+  return asc(L)[0];
+}
+/* niveau 5 : simulations (Monte-Carlo) */
+function sampleHands(seat,unseen){
+  const n=G.n;
+  let forced=null;
+  if(seat!==G.dealer&&unseen.some(c=>c.id===G.trump.id))forced=G.trump;
+  for(let att=0;att<20;att++){
+    const pool=shuffle(unseen.filter(c=>!forced||c.id!==forced.id));
+    const hs=[];let idx=0,ok=true;
+    for(let s=0;s<n;s++){
+      if(s===seat){hs.push(G.hands[s].slice());continue;}
+      const h=[];
+      if(forced&&s===G.dealer)h.push(forced);
+      const cnt=G.hands[s].length-h.length;
+      for(let k=0;k<cnt;k++)h.push(pool[idx++]);
+      if(G.voids[s].size&&h.some(c=>G.voids[s].has(c.s)))ok=false;
+      hs.push(h);
+    }
+    if(ok||att===19)return hs;
+  }
+}
+function simRun(ST,s){
+  const n=ST.n;
+  for(;;){
+    if(ST.trick.length===n){
+      const w=ST.trick[trickWinner(ST.trick,ST.trump)].seat;
+      ST.won[w]++;ST.trick=[];s=w;
+    }
+    if(!ST.trick.length&&ST.hands.every(h=>!h.length))return;
+    const c=hpick(ST,s);
+    ST.hands[s]=ST.hands[s].filter(x=>x.id!==c.id);
+    ST.trick.push({seat:s,card:c});s=(s+1)%n;
+  }
+}
+function expertPick(seat){
+  const tr=G.trump.s;
+  const tc=G.trick.map(t=>t.card);
+  const key=c=>(c.s===tr?100+c.r:c.r)*20+c.r;
+  const L=[...legal(G.hands[seat],tc,tr)].sort((a,b)=>key(a)-key(b));
+  if(L.length===1)return L[0];
+  const unseen=unseenCards(G.hands[seat]);
+  const tot=G.hands.reduce((a,h)=>a+h.length,0);
+  const cap=clamp(Math.floor(150000/(L.length*tot)),8,60);
+  const sc=L.map(()=>0);const t0=performance.now();
+  for(let i=0;i<cap;i++){
+    const hs=sampleHands(seat,unseen);
+    L.forEach((c,k)=>{
+      const ST={n:G.n,trump:tr,bids:G.bids,won:G.won.slice(),hands:hs.map(h=>h.slice()),trick:[...G.trick,{seat,card:c}]};
+      ST.hands[seat]=ST.hands[seat].filter(x=>x.id!==c.id);
+      simRun(ST,(seat+1)%G.n);
+      sc[k]-=Math.abs(G.bids[seat]-ST.won[seat]);
+    });
+    if(i>=7&&performance.now()-t0>450)break;
+  }
+  let bk=0;for(let k=1;k<L.length;k++)if(sc[k]>sc[bk])bk=k;
+  return L[bk];
+}
+function expertBid(seat,forbidden){
+  const n=G.n,tr=G.trump.s,H=G.hand;
+  const unseen=unseenCards(G.hands[seat]);
+  const cap=clamp(Math.floor(200000/((H+1)*H*n)),6,40);
+  const sc=Array(H+1).fill(0);const t0=performance.now();
+  for(let i=0;i<cap;i++){
+    const hs=sampleHands(seat,unseen);
+    const base=G.bids.map((b,s)=>b!=null?b:clamp(Math.round(estTricks(hs[s],tr,n,G.meanP)),0,H));
+    for(let b=0;b<=H;b++){
+      if(b===forbidden)continue;
+      const bids=base.slice();bids[seat]=b;
+      const ST={n,trump:tr,bids,won:Array(n).fill(0),hands:hs.map(h=>h.slice()),trick:[]};
+      simRun(ST,(G.dealer+1)%n);
+      sc[b]-=Math.abs(b-ST.won[seat]);
+    }
+    if(i>=5&&performance.now()-t0>500)break;
+  }
+  let bb=-1;
+  for(let b=0;b<=H;b++){if(b===forbidden)continue;if(bb<0||sc[b]>sc[bb])bb=b;}
+  return bb;
+}
+function botPick(seat){
+  const lv=G.level;
+  const ST={n:G.n,trump:G.trump.s,bids:G.bids,won:G.won,hands:G.hands,trick:G.trick};
+  if(lv===1||(lv===2&&Math.random()<.5))return rand(legal(G.hands[seat],G.trick.map(t=>t.card),G.trump.s));
+  if(lv<=3)return hpick(ST,seat);
+  if(lv===4)return pick4(ST,seat);
+  return expertPick(seat);
+}
+
+/* ---------- État & boucle ---------- */
+let G=null,gid=0,pending=null;
+const sleep=ms=>{const g=gid;return new Promise((res,rej)=>setTimeout(()=>g===gid?res():rej('abort'),ms));};
+const ask=()=>new Promise(res=>{pending=res;});
+const S={n:4,rounds:4,name:'Moi',touched:false,level:3};
+
+function newGame(){
+  const bots=shuffle([...BOTS]).slice(0,S.n-1);
+  return {n:S.n,rounds:S.rounds,level:S.level,round:0,names:[S.name.trim()||'Moi',...bots],
+    scores:Array(S.n).fill(0),dealer:Math.floor(Math.random()*S.n),phase:'wait',
+    hands:[],bids:[],won:[],trick:[],turn:-1,trump:null,sel:null,msg:'',lastWinner:-1,forbidden:null,lastTrick:null};
+}
+function deal(){
+  const deck=shuffle(buildDeck(G.n));
+  G.hand=deck.length/G.n;
+  G.trump=deck[deck.length-1];
+  G.hands=Array.from({length:G.n},()=>[]);
+  deck.forEach((c,i)=>G.hands[(G.dealer+1+i)%G.n].push(c));
+  G.meanP=deck.reduce((a,c)=>a+pCard(c,G.trump.s),0)/deck.length;
+  G.deck=deck.slice();G.played=[];G.voids=Array.from({length:G.n},()=>new Set());
+  G.bids=Array(G.n).fill(null);G.won=Array(G.n).fill(0);G.trick=[];G.sel=null;G.lastWinner=-1;G.lastTrick=null;
+}
+async function playGame(){
+  try{
+    for(G.round=1;G.round<=G.rounds;G.round++){
+      if(G.round>1)G.dealer=(G.dealer+1)%G.n;
+      await playRound();
+      await roundEnd();
+    }
+    showEnd();
+  }catch(e){if(e!=='abort')console.error(e);}
+}
+async function playRound(){
+  const n=G.n;
+  deal();G.phase='wait';G.turn=-1;
+  G.msg=`${G.names[G.dealer]} distribue · atout ${SN[G.trump.s]}`;
+  render();await sleep(1500);
+  G.phase='bid';
+  let total=0;
+  for(let k=0;k<n;k++){
+    const seat=(G.dealer+1+k)%n;
+    G.turn=seat;
+    const forbidden=k===n-1?G.hand-total:null;
+    G.forbidden=(forbidden!==null&&forbidden>=0&&forbidden<=G.hand)?forbidden:null;
+    let bid;
+    if(seat===0){G.msg='À toi d\'annoncer';render();bid=await ask();}
+    else{G.msg=`${G.names[seat]} annonce…`;render();await sleep(650);bid=botBid(seat,G.forbidden);}
+    G.bids[seat]=bid;total+=bid;render();
+    if(seat!==0)await sleep(250);
+  }
+  G.forbidden=null;
+  G.phase='play';
+  let leader=(G.dealer+1)%n;
+  for(let t=0;t<G.hand;t++){
+    G.trick=[];G.lastWinner=-1;
+    for(let j=0;j<n;j++){
+      const seat=(leader+j)%n;
+      G.turn=seat;
+      let card;
+      if(seat===0){G.msg='À toi de jouer';G.sel=null;render();card=await ask();}
+      else{G.msg=`${G.names[seat]} joue…`;render();await sleep(450);card=botPick(seat);}
+      if(G.trick.length&&card.s!==G.trick[0].card.s)G.voids[seat].add(G.trick[0].card.s);
+      G.played.push(card);
+      G.hands[seat]=G.hands[seat].filter(c=>c.id!==card.id);
+      G.trick.push({seat,card});G.sel=null;render();
+    }
+    const w=G.trick[trickWinner(G.trick,G.trump.s)].seat;
+    G.won[w]++;G.lastWinner=w;G.turn=-1;
+    G.lastTrick={trick:G.trick.map(t=>({seat:t.seat,card:t.card})),winner:w};
+    G.msg=`${G.names[w]} remporte le pli`;render();
+    await sleep(1500);
+    leader=w;
+  }
+  G.trick=[];G.phase='wait';G.turn=-1;
+  for(let i=0;i<n;i++)G.scores[i]+=Math.abs(G.bids[i]-G.won[i]);
+  render();
+}
+async function roundEnd(){
+  const last=G.round===G.rounds;
+  const rows=G.names.map((nm,i)=>{const p=Math.abs(G.bids[i]-G.won[i]);
+    return `<tr class="${i===0?'me':''}"><td>${esc(nm)}</td><td>${G.bids[i]}</td><td>${G.won[i]}</td><td class="${p===0?'ok':''}">${p===0?'✓ 0':'+'+p}</td><td>${G.scores[i]}</td></tr>`;}).join('');
+  $('#ov').innerHTML=`<div class="ov"><div class="box"><h2>Manche ${G.round}/${G.rounds}</h2>
+  <table><tr><th>Joueur</th><th>Annonce</th><th>Plis</th><th>Pts</th><th>Total</th></tr>${rows}</table>
+  <button class="go" id="nx">${last?'Résultats finaux':'Manche suivante'}</button></div></div>`;
+  $('#nx').onclick=()=>pending&&pending();
+  await ask();$('#ov').innerHTML='';
+}
+function showEnd(){
+  const order=G.names.map((nm,i)=>({nm,i,s:G.scores[i]})).sort((a,b)=>a.s-b.s);
+  const best=order[0].s;
+  const rows=order.map((o,k)=>`<tr class="${o.i===0?'me':''}"><td>${o.s===best?'🏆':k+1}&nbsp; ${esc(o.nm)}</td><td>${o.s} pt${o.s>1?'s':''}</td></tr>`).join('');
+  const win=order.filter(o=>o.s===best).map(o=>o.nm);
+  $('#ov').innerHTML=`<div class="ov"><div class="box"><h2>Partie terminée</h2>
+  <p>${win.includes(G.names[0])?'Bravo, tu gagnes ! 🎉':'Vainqueur : '+esc(win.join(', '))}</p>
+  <table>${rows}</table>
+  <button class="go" onclick="showSetup()">Nouvelle partie</button></div></div>`;
+}
+
+/* ---------- Interactions ---------- */
+function pickBid(b){if(G&&G.phase==='bid'&&G.turn===0&&pending){const f=pending;pending=null;f(b);}}
+function clickCard(id){
+  if(!G||G.phase!=='play'||G.turn!==0||!pending)return;
+  const c=G.hands[0].find(x=>x.id===id);if(!c)return;
+  const L=legal(G.hands[0],G.trick.map(t=>t.card),G.trump.s);
+  if(!L.includes(c))return;
+  if(G.sel!==id){G.sel=id;render();return;}
+  const f=pending;pending=null;f(c);
+}
+function showLast(){
+  if(!G||!G.lastTrick)return;
+  const lt=G.lastTrick,cw=G.n<=6?54:G.n<=9?46:40;
+  const cards=lt.trick.map(t=>`<div class="slot${t.seat===lt.winner?' win':''}" style="--cw:${cw}px">${cardHTML(t.card)}<span>${esc(G.names[t.seat])}</span></div>`).join('');
+  $('#ov').innerHTML=`<div class="ov" onclick="$('#ov').innerHTML=''"><div class="box"><h2>Dernier pli</h2>
+  <p>Remporté par <b>${esc(G.names[lt.winner])}</b></p><div class="lt">${cards}</div>
+  <button class="go alt" onclick="$('#ov').innerHTML=''">Fermer</button></div></div>`;
+}
+function askQuit(){
+  if(!G||!G.hands.length)return;
+  $('#ov').innerHTML=`<div class="ov"><div class="box"><h2>Abandonner la partie ?</h2>
+  <button class="go" onclick="quit()">Oui, abandonner</button>
+  <button class="go alt" onclick="$('#ov').innerHTML=''">Continuer</button></div></div>`;
+}
+function quit(){gid++;pending=null;G=null;showSetup();}
+
+/* ---------- Affichage ---------- */
+function cardHTML(c,cls,attrs){
+  const col=c.s==='J'?'jk':isRed(c)?'red':'';
+  const rank=c.s==='J'?JN[c.r][0]:RK(c.r);
+  const tr=G&&G.trump&&c.s===G.trump.s?' trump':'';
+  const idx=`${rank}<br>${SU[c.s]}`;
+  return `<div class="card ${col}${tr} ${cls||''}" ${attrs||''}><div class="tl">${idx}</div><div class="c">${SU[c.s]}</div><div class="br">${idx}</div></div>`;
+}
+function render(){
+  if(!G||!G.hands.length)return;
+  const n=G.n;
+  $('#round').innerHTML=`<b>Manche ${G.round}/${G.rounds}</b><small>${G.hand} carte${G.hand>1?'s':''} · ${n} joueurs · ${LEVELS[G.level-1][0]}</small>`;
+  $('#lastbtn').hidden=!G.lastTrick;
+  const t=G.trump;
+  $('#trump').innerHTML=`<span>Atout</span><span class="big ${isRed(t)?'r':''}">${SU[t.s]}</span>`;
+  // joueurs
+  const compact=n>6;
+  const pc=n<=3?n:n<=6?3:4;
+  const pl=$('#players');pl.style.gridTemplateColumns=`repeat(${pc},1fr)`;
+  pl.innerHTML=G.names.map((nm,i)=>{
+    const b=G.bids[i];
+    return `<div class="pl${i===G.turn?' turn':''}${i===0?' me':''}${compact?' compact':''}"><div class="av" style="background:hsl(${(i*47+120)%360},45%,38%)">${esc(nm[0].toUpperCase())}</div><div class="in"><div class="nm">${esc(nm)}${i===G.dealer?'<span class="d">D</span>':''}</div><div class="st">${b==null?'—':`🎯${b} ✔${G.won[i]}`} · ${G.scores[i]} pt${G.scores[i]>1?'s':''}</div></div></div>`;}).join('');
+  // bandeau annonces
+  const st=$('#stat'),H=G.hand;
+  if(G.phase==='wait'&&G.bids.every(v=>v==null)){st.hidden=true;}
+  else{
+    const tot=G.bids.reduce((a,v)=>a+(v||0),0),all=G.bids.every(v=>v!=null),diff=H-tot;
+    const pl=k=>`${k} pli${k>1?'s':''}`;
+    let txt;
+    if(diff>0)txt=`<span class="g">${pl(diff)} ${all?'sans contrat':'encore libre'+(diff>1?'s':'')}</span>`;
+    else if(diff<0)txt=`<span class="w">${pl(-diff)} en trop</span>`;
+    else txt=`<span class="o">pile, tout est réclamé</span>`;
+    let l2='';
+    if(G.phase==='play'||(G.phase==='wait'&&all)){
+      const done=G.won.reduce((a,v)=>a+v,0);
+      const me=G.bids[0]-G.won[0];
+      const mt=me>0?`il te reste ${pl(me)} à faire`:me===0?'contrat rempli ✓':`${pl(-me)} en trop pour toi`;
+      l2=`<div class="l"><span>Pli ${Math.min(done+(G.phase==='play'?1:0),H)} / ${H}</span><span>${mt}</span></div>`;
+    }
+    st.hidden=false;
+    st.innerHTML=`<div class="l"><span>Annoncés : <b>${tot} / ${H}</b>${all?'':' <small>(en cours)</small>'}</span>${txt}</div>${l2}`;
+  }
+  // message
+  const myTurn=G.phase==='play'&&G.turn===0;
+  $('#msg').textContent=(myTurn&&G.sel!=null)?'Touche à nouveau la carte pour la jouer':G.msg;
+  // table
+  const cw=n<=6?54:n<=9?46:40;
+  const wi=G.trick.length===n&&G.lastWinner>=0?G.lastWinner:-1;
+  $('#trick').innerHTML=G.trick.map(x=>`<div class="slot${x.seat===wi?' win':''}" style="--cw:${cw}px"><div style="transform:rotate(${((x.seat*7)%5-2)*2}deg)">${cardHTML(x.card)}</div><span>${esc(G.names[x.seat])}</span></div>`).join('');
+  const sb=$('#sumbox');
+  if(G.phase==='bid'||(G.phase==='wait'&&G.bids.every(v=>v==null)&&!G.trick.length)){
+    const tot=G.bids.reduce((a,v)=>a+(v||0),0);
+    sb.hidden=false;
+    sb.innerHTML=G.phase==='bid'?`<div class="big">${tot} <span style="opacity:.5">/ ${G.hand}</span></div><div class="sub">plis annoncés</div>`:`<div class="big">${SU[t.s]}</div><div class="sub">atout : ${SN[t.s]}</div>`;
+  }else sb.hidden=true;
+  // annonces
+  const bidBox=$('#bid');
+  if(G.phase==='bid'&&G.turn===0){
+    let btns='';
+    for(let b=0;b<=G.hand;b++)btns+=`<button onclick="pickBid(${b})"${b===G.forbidden?' disabled':''}>${b}</button>`;
+    bidBox.hidden=false;
+    bidBox.innerHTML=`<div class="q">Combien de plis vas-tu faire ?</div><div class="nums">${btns}</div>${G.forbidden!=null?`<div class="note">Tu annonces en dernier : ${G.forbidden} est interdit.</div>`:''}`;
+  }else bidBox.hidden=true;
+  // main
+  const tr=t.s,ord={S:1,H:2,C:3,D:4,J:5};
+  const hand=[...G.hands[0]].sort((a,b)=>((a.s===tr?0:ord[a.s])-(b.s===tr?0:ord[b.s]))||b.r-a.r);
+  const L=myTurn?legal(G.hands[0],G.trick.map(x=>x.card),tr):[];
+  const W=Math.min(document.documentElement.clientWidth,520)-20;
+  const len=hand.length;
+  const pr=len>9?Math.ceil(len/2):Math.max(len,1);
+  const hcw=pr>1?Math.min(64,Math.floor(W/(1+(pr-1)*.5))):64;
+  const step=pr>1?Math.min(hcw+6,(W-hcw)/(pr-1)):0;
+  const mg=Math.round(step-hcw);
+  const rows=[];for(let i=0;i<len;i+=pr)rows.push(hand.slice(i,i+pr));
+  $('#hand').innerHTML=rows.map(r=>`<div class="hrow" style="--cw:${hcw}px">${r.map((c,k)=>{
+    const dim=myTurn&&!L.includes(c);
+    return `<div style="margin-left:${k?mg:0}px">${cardHTML(c,(dim?'dim ':'')+(G.sel===c.id?'sel':''),`onclick="clickCard(${c.id})"`)}</div>`;}).join('')}</div>`).join('');
+}
+
+/* ---------- Écran de départ ---------- */
+function showSetup(){
+  const deck=buildDeck(S.n),per=deck.length/S.n;
+  const jk=deck.filter(c=>c.s==='J').length;
+  $('#ov').innerHTML=`<div class="ov"><div class="box"><h1>Plis ♠♥♦♣🃏</h1>
+  <p>Annonce tes plis, réussis ton contrat : le moins de points gagne.</p>
+  <div class="row"><span>Joueurs (toi + bots)</span><div class="step"><button onclick="chN(-1)">−</button><span>${S.n}</span><button onclick="chN(1)">+</button></div></div>
+  <div class="row"><span>Manches</span><div class="step"><button onclick="chR(-1)">−</button><span>${S.rounds}</span><button onclick="chR(1)">+</button></div></div>
+  <div style="margin:14px 0 6px">Niveau des bots : <b>${LEVELS[S.level-1][0]}</b></div>
+  <div class="lv">${[1,2,3,4,5].map(i=>`<button class="${i===S.level?'on':''}" onclick="chL(${i})">${i}</button>`).join('')}</div>
+  <p>${LEVELS[S.level-1][1]}</p>
+  <div class="row"><span>Ton prénom</span><input value="${esc(S.name)}" maxlength="12" oninput="S.name=this.value"></div>
+  <p>${deck.length} cartes${S.n===8||S.n===13?' (double jeu)':''}, ${per} par joueur${jk?`, ${jk} joker${jk>1?'s':''}`:', pas de joker'}.</p>
+  <button class="go" onclick="startGame()">Jouer</button></div></div>`;
+}
+function chN(d){S.n=clamp(S.n+d,3,13);if(!S.touched)S.rounds=S.n;showSetup();}
+function chL(i){S.level=i;showSetup();}
+function chR(d){S.rounds=clamp(S.rounds+d,1,30);S.touched=true;showSetup();}
+function startGame(){
+  gid++;pending=null;
+  G=newGame();$('#ov').innerHTML='';
+  $('#hand').innerHTML='';$('#trick').innerHTML='';
+  playGame();
+}
+showSetup();
+</script>
+</body>
+</html>
