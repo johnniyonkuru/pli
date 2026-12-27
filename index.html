@@ -131,6 +131,9 @@ tr.me td:first-child{font-weight:700}
 const SU={S:'♠',H:'♥',D:'♦',C:'♣',J:'🃏'};
 const SN={S:'Pique',H:'Cœur',D:'Carreau',C:'Trèfle',J:'Joker'};
 const JN={1:'Petit',2:'Moyen',3:'Grand'};
+const RKN={11:'Valet',12:'Dame',13:'Roi',14:'As'};
+const cardName=c=>c.s==='J'?`${JN[c.r]} joker`:`${RKN[c.r]||c.r} de ${SN[c.s].toLowerCase()} ${SU[c.s]}`;
+const who=(i,a,b)=>i===0?a:b.replace('$',esc(G.names[i]));
 const RK=r=>({11:'V',12:'D',13:'R',14:'A'}[r]||String(r));
 const BOTS=['Alice','Bruno','Chloé','David','Emma','Félix','Gaëtan','Hélène','Ilyes','Julie','Karim','Léa'];
 const $=s=>document.querySelector(s);
@@ -386,8 +389,8 @@ async function playGame(){
 async function playRound(){
   const n=G.n;
   deal();G.phase='wait';G.turn=-1;
-  G.msg=`${G.names[G.dealer]} distribue · atout ${SN[G.trump.s]}`;
-  render();await sleep(1500);
+  G.msg=G.dealer===0?'Tu distribues : la dernière carte est retournée':`${G.names[G.dealer]} distribue : la dernière carte est retournée`;
+  render();await sleep(2600);
   G.phase='bid';
   let total=0;
   for(let k=0;k<n;k++){
@@ -489,7 +492,7 @@ function render(){
   $('#round').innerHTML=`<b>Manche ${G.round}/${G.rounds}</b><small>${G.hand} carte${G.hand>1?'s':''} · ${n} joueurs · ${LEVELS[G.level-1][0]}</small>`;
   $('#lastbtn').hidden=!G.lastTrick;
   const t=G.trump;
-  $('#trump').innerHTML=`<span>Atout</span><span class="big ${isRed(t)?'r':''}">${SU[t.s]}</span>`;
+  $('#trump').innerHTML=`<span>Atout</span><div style="--cw:30px;margin-left:2px">${cardHTML(t)}</div>`;
   // joueurs
   const compact=n>6;
   const pc=n<=3?n:n<=6?3:4;
@@ -528,7 +531,7 @@ function render(){
   if(G.phase==='bid'||(G.phase==='wait'&&G.bids.every(v=>v==null)&&!G.trick.length)){
     const tot=G.bids.reduce((a,v)=>a+(v||0),0);
     sb.hidden=false;
-    sb.innerHTML=G.phase==='bid'?`<div class="big">${tot} <span style="opacity:.5">/ ${G.hand}</span></div><div class="sub">plis annoncés</div>`:`<div class="big">${SU[t.s]}</div><div class="sub">atout : ${SN[t.s]}</div>`;
+    sb.innerHTML=G.phase==='bid'?`<div class="big">${tot} <span style="opacity:.5">/ ${G.hand}</span></div><div class="sub">plis annoncés</div>`:`<div style="--cw:78px;display:flex;justify-content:center">${cardHTML(t)}</div><div class="sub" style="margin-top:10px;font-size:13px">Atout : <b>${cardName(t)}</b></div><div class="sub" style="font-size:13px">${G.dealer===0?'Tu reçois cette carte':esc(G.names[G.dealer])+' reçoit cette carte (donneur)'}</div>`;
   }else sb.hidden=true;
   // annonces
   const bidBox=$('#bid');
