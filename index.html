@@ -350,7 +350,7 @@ function coachBidEval(bid,forbidden){
   let bb=-1;
   for(let b=0;b<=H;b++){if(b===forbidden)continue;if(bb<0||err[b]<err[bb])bb=b;}
   const regret=Math.max(0,(err[bid]-err[bb])/N);
-  return {bid,best:bb,regret,pM:hit[bid]/N,pB:hit[bb]/N,E:ew[bb]/N};
+  return {bid,best:bb,regret,pM:hit[bid]/N,pB:hit[bb]/N,E:ew[bb]/N,eM:err[bid]/N,eB:err[bb]/N};
 }
 /* niveau 5 : simulations (Monte-Carlo) */
 function sampleHands(seat,unseen){
@@ -490,9 +490,10 @@ async function playRound(){
         const ev=coachBidEval(bid,G.forbidden);
         G.coachBid=ev;
         const dir=bid>ev.best?'haute':'basse';
-        G.coachNote=ev.regret<0.1?{tone:'ok',text:`✓ Bonne annonce : réussie dans ${pct(ev.pM)} des simulations`}
-          :ev.regret<0.4?{tone:'warn',text:`⚠ Un peu ${dir} : réussie dans ${pct(ev.pM)} des cas. ${ev.best} serait plus sûr (${pct(ev.pB)})`}
-          :{tone:'bad',text:`✗ Annonce trop ${dir} : réussie dans ${pct(ev.pM)} des cas. ${ev.best} serait mieux (${pct(ev.pB)})`};
+        const fe=x=>x.toFixed(1).replace('.',',');
+        G.coachNote=ev.regret<0.3?{tone:'ok',text:`✓ Bonne annonce : ~${fe(ev.eM)} pt perdu en moyenne, réussie dans ${pct(ev.pM)} des cas`}
+          :ev.regret<0.8?{tone:'warn',text:`⚠ Un peu ${dir} : ~${fe(ev.eM)} pt perdu en moyenne. ${ev.best} ferait ~${fe(ev.eB)} pt`}
+          :{tone:'bad',text:`✗ Annonce trop ${dir} : ~${fe(ev.eM)} pt perdu en moyenne. ${ev.best} ferait ~${fe(ev.eB)} pt`};
       }
     }
     else{G.msg=`${G.names[seat]} annonce…`;render();await sleep(650);bid=botBid(seat,G.forbidden);}
@@ -553,7 +554,7 @@ async function roundEnd(){
     const bad=allBad.slice(0,4);
     const top=log.filter(x=>x.regret<0.05).length;
     const cb=G.coachBid;
-    const bidHTML=cb?`<p><b>Ton annonce</b> : ${cb.bid}, tu as fait ${G.won[0]}. ${cb.regret<0.1?`Bien jugée : réussie dans ${pct(cb.pM)} des simulations.`:`${cb.best} était plus judicieux : ta main faisait plutôt ${fx(cb.E)} plis en moyenne (réussite ${pct(cb.pB)} avec ${cb.best}, contre ${pct(cb.pM)} avec ${cb.bid}).`}</p>`:'';
+    const bidHTML=cb?`<p><b>Ton annonce</b> : ${cb.bid}, tu as fait ${G.won[0]}. ${cb.regret<0.3?`Bien jugée : ~${fx(cb.eM)} pt perdu en moyenne dans les simulations (réussie dans ${pct(cb.pM)} des cas).`:`${cb.best} était plus judicieux : ~${fx(cb.eB)} pt perdu en moyenne avec ${cb.best}, contre ~${fx(cb.eM)} pt avec ${cb.bid} (réussite ${pct(cb.pB)} contre ${pct(cb.pM)}). Le meilleur choix est celui qui fait perdre le moins de points, pas celui qui réussit le plus souvent.`}</p>`:'';
     coachHTML=`<h2 style="margin-top:16px">Ton jeu : ${score} / 100</h2>${bidHTML}
     <p>${log.length} coup${log.length>1?'s':''} évalué${log.length>1?'s':''} (hors coups forcés), dont ${top} meilleur${top>1?'s':''} coup${top>1?'s':''}.</p>
     ${bad.length?`<p style="margin-top:10px"><b>Tes principales erreurs</b> :</p>${bad.map(x=>mkHTML(x)).join('')}`:'<p>Aucune erreur marquante cette manche.</p>'}
