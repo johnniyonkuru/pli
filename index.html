@@ -104,8 +104,10 @@ button{font:inherit;color:inherit}
 .tk-c.in{background:#fff;color:#111}.tk-c.in.red{color:#c8102e}.tk-c.out{background:#ffffff14;color:#ffffff55;text-decoration:line-through}
 .tk-c.mine{box-shadow:0 0 0 2px var(--gold)}.tk-c.blank{background:transparent}.tk-c i{font-size:8px;font-style:normal;opacity:.7}
 .tg{min-width:64px;height:40px;border-radius:12px;border:0;background:#2a4a3a;font-weight:700}.tg.on{background:var(--gold);color:#222}
+.mk{background:#0006;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:12.5px;line-height:1.45}
 .lv{display:flex;gap:6px}
 #coach{position:absolute;top:30px;left:0;right:0;text-align:center;font-size:13px;font-weight:700;padding:0 12px}
+#coach .why{font-weight:500;font-size:12px;color:#e8f3ec;margin-top:3px;line-height:1.35}
 #coach.ok{color:#7ee2a0}#coach.good{color:#bfe9ff}#coach.warn{color:#ffd166}#coach.bad{color:#ff7a8a}.lv button{flex:1;height:44px;border-radius:12px;border:0;background:#2a4a3a;font-weight:700;font-size:16px}.lv button.on{background:var(--gold);color:#222}
 .lt{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:12px 0}
 table{width:100%;border-collapse:collapse;font-size:13px}
@@ -280,13 +282,14 @@ function pick4(ST,seat){
 }
 const cs=c=>c.s==='J'?JN[c.r][0]+'🃏':RK(c.r)+SU[c.s];
 const fx=v=>v.toFixed(1).replace('.',',');
+const mkHTML=(x,r)=>`<div class="mk"><b>${r?`Manche ${r} · `:''}Pli ${x.t}</b> · <span style="opacity:.8">${esc(x.ctx||'')}</span><br>Tu as joué <b>${cs(x.played)}</b> (−${fx(x.regret)} pt attendu). Mieux : <b>${cs(x.best)}</b>.${x.why?`<br><i style="color:var(--gold)">Pourquoi :</i> ${esc(x.why)}`:''}</div>`;
 /* coach : évalue le coup du joueur par simulations (sans voir les mains cachées) */
 function coachEval(card){
   const seat=0,tr=G.trump.s;
   const L=legal(G.hands[seat],G.trick.map(t=>t.card),tr);
   if(L.length<2)return null;
   const unseen=unseenCards(G.hands[seat]);
-  const err=L.map(()=>0);let N=0;const t0=performance.now();
+  const err=L.map(()=>0),pw=L.map(()=>0),ew=L.map(()=>0);let N=0;const t0=performance.now();
   while(N<200){
     const hs=sampleHands(seat,unseen);
     L.forEach((c,k)=>{
@@ -294,6 +297,8 @@ function coachEval(card){
       ST.hands[seat]=ST.hands[seat].filter(x=>x.id!==c.id);
       simRun(ST,(seat+1)%G.n);
       err[k]+=Math.abs(G.bids[seat]-ST.won[seat]);
+      if(ST.w1===seat)pw[k]++;
+      ew[k]+=ST.won[seat];
     });
     N++;
     if(N>=12&&performance.now()-t0>900)break;
@@ -301,7 +306,51 @@ function coachEval(card){
   const e=err.map(v=>v/N);
   let bi=0;for(let k=1;k<L.length;k++)if(e[k]<e[bi])bi=k;
   const mi=L.findIndex(c=>c.id===card.id);
-  return {regret:Math.max(0,e[mi]-e[bi]),best:L[bi],mine:card};
+  const ev={regret:Math.max(0,e[mi]-e[bi]),best:L[bi],mine:card,
+    pwM:pw[mi]/N,pwB:pw[bi]/N,ewM:ew[mi]/N,ewB:ew[bi]/N,bid:G.bids[seat],need:G.bids[seat]-G.won[seat]};
+  ev.why=ev.regret>=0.1?coachWhy(ev):'';
+  ev.ctx=(G.trick.length?G.trick.map(t=>`${G.names[t.seat]} ${cs(t.card)}`).join(', '):'tu ouvrais le pli')+` · contrat ${ev.bid}, ${G.won[seat]} déjà fait${G.won[seat]>1?'s':''}`;
+  return ev;
+}
+function coachWhy(ev){
+  const {mine,best,pwM,pwB,ewM,ewB,bid,need}=ev,tr=G.trump.s;
+  const P=x=>Math.round(x*100)+' %',dpw=pwM-pwB;
+  const led=G.trick.length?G.trick[0].card.s:null;
+  const str=c=>strength(c,tr,led||c.s);
+  if(need<=0){
+    if(dpw>0.25)return `Ton contrat (${bid}) était déjà rempli : il fallait perdre ce pli. ${cs(mine)} le gagnait ${P(pwM)} du temps, contre ${P(pwB)} pour ${cs(best)}.`;
+    if(str(best)>str(mine))return `Les deux cartes perdent ce pli à peu près pareil, mais ${cs(best)} est plus haute : mieux vaut s'en débarrasser tôt, sinon elle finit par gagner un pli en trop. Avec ${cs(mine)} tu finis à ${fx(ewM)} plis en moyenne pour un contrat de ${bid}, contre ${fx(ewB)} avec ${cs(best)}.`;
+    return `${cs(best)} te laisse une meilleure main pour la suite : tu finis à ${fx(ewB)} plis en moyenne (contrat ${bid}), contre ${fx(ewM)} avec ${cs(mine)}.`;
+  }
+  if(dpw<-0.2)return `Il te manquait ${need} pli${need>1?'s':''} : ${cs(best)} gagnait ce pli ${P(pwB)} du temps, contre ${P(pwM)} avec ${cs(mine)}.`;
+  if(dpw>0.2)return `${cs(mine)} gagne ce pli plus souvent (${P(pwM)}), mais tu dépensais une carte précieuse : tu finis à ${fx(ewM)} plis en moyenne contre ${fx(ewB)} avec ${cs(best)} (contrat ${bid}).`;
+  if(mine.s===tr&&best.s!==tr)return `Tu as dépensé un atout alors que le pli se jouait presque pareil avec ${cs(best)}. Garde tes atouts pour couper ou gagner plus tard.`;
+  return `Ce pli se joue presque pareil, mais ${cs(best)} te laisse une meilleure main : tu finis à ${fx(ewB)} plis en moyenne (contrat ${bid}), contre ${fx(ewM)} avec ${cs(mine)}.`;
+}
+const pct=x=>Math.round(x*100)+' %';
+/* coach : évalue l'annonce du joueur */
+function coachBidEval(bid,forbidden){
+  const seat=0,n=G.n,tr=G.trump.s,H=G.hand;
+  const unseen=unseenCards(G.hands[seat]);
+  const err=Array(H+1).fill(0),ew=Array(H+1).fill(0),hit=Array(H+1).fill(0);
+  let N=0;const t0=performance.now();
+  while(N<120){
+    const hs=sampleHands(seat,unseen);
+    const base=G.bids.map((b,s)=>b!=null?b:clamp(Math.round(estTricks(hs[s],tr,n,G.meanP)),0,H));
+    for(let b=0;b<=H;b++){
+      if(b===forbidden)continue;
+      const bids=base.slice();bids[seat]=b;
+      const ST={n,trump:tr,bids,won:Array(n).fill(0),hands:hs.map(h=>h.slice()),trick:[]};
+      simRun(ST,(G.dealer+1)%n);
+      const w=ST.won[seat];err[b]+=Math.abs(b-w);ew[b]+=w;if(w===b)hit[b]++;
+    }
+    N++;
+    if(N>=10&&performance.now()-t0>800)break;
+  }
+  let bb=-1;
+  for(let b=0;b<=H;b++){if(b===forbidden)continue;if(bb<0||err[b]<err[bb])bb=b;}
+  const regret=Math.max(0,(err[bid]-err[bb])/N);
+  return {bid,best:bb,regret,pM:hit[bid]/N,pB:hit[bb]/N,E:ew[bb]/N};
 }
 /* niveau 5 : simulations (Monte-Carlo) */
 function sampleHands(seat,unseen){
@@ -328,6 +377,7 @@ function simRun(ST,s){
   for(;;){
     if(ST.trick.length===n){
       const w=ST.trick[trickWinner(ST.trick,ST.trump)].seat;
+      if(ST.w1===undefined)ST.w1=w;
       ST.won[w]++;ST.trick=[];s=w;
     }
     if(!ST.trick.length&&ST.hands.every(h=>!h.length))return;
@@ -397,7 +447,7 @@ const S={n:4,rounds:4,name:'Moi',touched:false,level:3,helper:false,coach:false}
 
 function newGame(){
   const bots=shuffle([...BOTS]).slice(0,S.n-1);
-  return {n:S.n,rounds:S.rounds,level:S.level,helper:S.helper,coachOn:S.coach,coachNote:null,coachLog:[],coachScores:[],round:0,names:[S.name.trim()||'Moi',...bots],
+  return {n:S.n,rounds:S.rounds,level:S.level,helper:S.helper,coachOn:S.coach,coachNote:null,coachLog:[],coachScores:[],coachAll:[],round:0,names:[S.name.trim()||'Moi',...bots],
     scores:Array(S.n).fill(0),dealer:Math.floor(Math.random()*S.n),phase:'wait',
     hands:[],bids:[],won:[],trick:[],turn:-1,trump:null,sel:null,msg:'',lastWinner:-1,forbidden:null,lastTrick:null};
 }
@@ -408,7 +458,7 @@ function deal(){
   G.hands=Array.from({length:G.n},()=>[]);
   deck.forEach((c,i)=>G.hands[(G.dealer+1+i)%G.n].push(c));
   G.meanP=deck.reduce((a,c)=>a+pCard(c,G.trump.s),0)/deck.length;
-  G.coachLog=[];G.coachNote=null;G.deck=deck.slice();G.played=[];G.voids=Array.from({length:G.n},()=>new Set());
+  G.coachLog=[];G.coachBid=null;G.coachNote=null;G.deck=deck.slice();G.played=[];G.voids=Array.from({length:G.n},()=>new Set());
   G.bids=Array(G.n).fill(null);G.won=Array(G.n).fill(0);G.trick=[];G.sel=null;G.lastWinner=-1;G.lastTrick=null;
 }
 async function playGame(){
@@ -434,7 +484,17 @@ async function playRound(){
     const forbidden=k===n-1?G.hand-total:null;
     G.forbidden=(forbidden!==null&&forbidden>=0&&forbidden<=G.hand)?forbidden:null;
     let bid;
-    if(seat===0){G.msg='À toi d\'annoncer';render();bid=await ask();}
+    if(seat===0){G.msg='À toi d\'annoncer';G.coachNote=null;render();bid=await ask();
+      if(G.coachOn){
+        G.msg='Analyse de ton annonce…';render();await sleep(40);
+        const ev=coachBidEval(bid,G.forbidden);
+        G.coachBid=ev;
+        const dir=bid>ev.best?'haute':'basse';
+        G.coachNote=ev.regret<0.1?{tone:'ok',text:`✓ Bonne annonce : réussie dans ${pct(ev.pM)} des simulations`}
+          :ev.regret<0.4?{tone:'warn',text:`⚠ Un peu ${dir} : réussie dans ${pct(ev.pM)} des cas. ${ev.best} serait plus sûr (${pct(ev.pB)})`}
+          :{tone:'bad',text:`✗ Annonce trop ${dir} : réussie dans ${pct(ev.pM)} des cas. ${ev.best} serait mieux (${pct(ev.pB)})`};
+      }
+    }
     else{G.msg=`${G.names[seat]} annonce…`;render();await sleep(650);bid=botBid(seat,G.forbidden);}
     G.bids[seat]=bid;total+=bid;render();
     if(seat!==0)await sleep(250);
@@ -453,7 +513,7 @@ async function playRound(){
           G.msg='Analyse de ton coup…';render();await sleep(40);
           const ev=coachEval(card);
           if(ev){
-            G.coachLog.push({t:t+1,played:ev.mine,best:ev.best,regret:ev.regret});
+            G.coachLog.push({t:t+1,played:ev.mine,best:ev.best,regret:ev.regret,why:ev.why,ctx:ev.ctx});
             const r=ev.regret,loss=`−${fx(r)} pt attendu`;
             G.coachNote=r<0.05?{tone:'ok',text:'✓ Meilleur coup'}
               :r<0.25?{tone:'good',text:`👍 Bon coup (${loss})`}
@@ -488,11 +548,15 @@ async function roundEnd(){
     const log=G.coachLog,tot=log.reduce((a,x)=>a+x.regret,0);
     const score=Math.max(0,Math.round(100-25*tot));
     G.coachScores.push(score);
-    const bad=log.filter(x=>x.regret>=0.25).sort((a,b)=>b.regret-a.regret).slice(0,3);
+    const allBad=log.filter(x=>x.regret>=0.25).sort((a,b)=>b.regret-a.regret);
+    allBad.forEach(x=>G.coachAll.push({...x,round:G.round}));
+    const bad=allBad.slice(0,4);
     const top=log.filter(x=>x.regret<0.05).length;
-    coachHTML=`<h2 style="margin-top:16px">Ton jeu : ${score} / 100</h2>
-    <p>${log.length} coups évalués (hors coups forcés), dont ${top} meilleur${top>1?'s':''} coup${top>1?'s':''}.</p>
-    ${bad.map(x=>`<p>Pli ${x.t} : tu as joué <b>${cs(x.played)}</b>, <b>${cs(x.best)}</b> valait mieux (−${fx(x.regret)} pt attendu).</p>`).join('')}
+    const cb=G.coachBid;
+    const bidHTML=cb?`<p><b>Ton annonce</b> : ${cb.bid}, tu as fait ${G.won[0]}. ${cb.regret<0.1?`Bien jugée : réussie dans ${pct(cb.pM)} des simulations.`:`${cb.best} était plus judicieux : ta main faisait plutôt ${fx(cb.E)} plis en moyenne (réussite ${pct(cb.pB)} avec ${cb.best}, contre ${pct(cb.pM)} avec ${cb.bid}).`}</p>`:'';
+    coachHTML=`<h2 style="margin-top:16px">Ton jeu : ${score} / 100</h2>${bidHTML}
+    <p>${log.length} coup${log.length>1?'s':''} évalué${log.length>1?'s':''} (hors coups forcés), dont ${top} meilleur${top>1?'s':''} coup${top>1?'s':''}.</p>
+    ${bad.length?`<p style="margin-top:10px"><b>Tes principales erreurs</b> :</p>${bad.map(x=>mkHTML(x)).join('')}`:'<p>Aucune erreur marquante cette manche.</p>'}
     <p style="opacity:.6;font-size:11.5px">Estimation par simulations, pas une vérité absolue : un écart inférieur à 0,2 pt est du bruit.</p>`;
   }
   $('#ov').innerHTML=`<div class="ov"><div class="box"><h2>Manche ${G.round}/${G.rounds}</h2>
@@ -508,7 +572,7 @@ function showEnd(){
   const win=order.filter(o=>o.s===best).map(o=>o.nm);
   $('#ov').innerHTML=`<div class="ov"><div class="box"><h2>Partie terminée</h2>
   <p>${win.includes(G.names[0])?'Bravo, tu gagnes ! 🎉':'Vainqueur : '+esc(win.join(', '))}</p>
-  ${G.coachOn&&G.coachScores.length?`<p>Score de jeu moyen : <b>${Math.round(G.coachScores.reduce((a,v)=>a+v,0)/G.coachScores.length)} / 100</b></p>`:''}
+  ${G.coachOn&&G.coachScores.length?`<p>Score de jeu moyen : <b>${Math.round(G.coachScores.reduce((a,v)=>a+v,0)/G.coachScores.length)} / 100</b></p>${G.coachAll.length?`<p><b>Tes erreurs les plus coûteuses de la partie</b> :</p>${[...G.coachAll].sort((a,b)=>b.regret-a.regret).slice(0,3).map(x=>mkHTML(x,x.round)).join('')}`:'<p>Aucune erreur marquante dans la partie.</p>'}`:''}
   <table>${rows}</table>
   <button class="go" onclick="showSetup()">Nouvelle partie</button></div></div>`;
 }
@@ -613,7 +677,7 @@ function render(){
     st.innerHTML=`<div class="l"><span>Annoncés : <b>${tot} / ${H}</b>${all?'':' <small>(en cours)</small>'}</span>${txt}</div>${l2}`;
   }
   const cb=$('#coach');
-  if(G.coachNote){cb.hidden=false;cb.className=G.coachNote.tone;cb.textContent=G.coachNote.text;}else cb.hidden=true;
+  if(G.coachNote){cb.hidden=false;cb.className=G.coachNote.tone;cb.innerHTML=`<div>${esc(G.coachNote.text)}</div>${G.coachNote.why?`<div class="why">${esc(G.coachNote.why)}</div>`:''}`;}else cb.hidden=true;
   // message
   const myTurn=G.phase==='play'&&G.turn===0;
   $('#msg').textContent=(myTurn&&G.sel!=null)?'Touche à nouveau la carte pour la jouer':G.msg;
