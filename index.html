@@ -104,7 +104,9 @@ button{font:inherit;color:inherit}
 .tk-c.in{background:#fff;color:#111}.tk-c.in.red{color:#c8102e}.tk-c.out{background:#ffffff14;color:#ffffff55;text-decoration:line-through}
 .tk-c.mine{box-shadow:0 0 0 2px var(--gold)}.tk-c.blank{background:transparent}.tk-c i{font-size:8px;font-style:normal;opacity:.7}
 .tg{min-width:64px;height:40px;border-radius:12px;border:0;background:#2a4a3a;font-weight:700}.tg.on{background:var(--gold);color:#222}
-.lv{display:flex;gap:6px}.lv button{flex:1;height:44px;border-radius:12px;border:0;background:#2a4a3a;font-weight:700;font-size:16px}.lv button.on{background:var(--gold);color:#222}
+.lv{display:flex;gap:6px}
+#coach{position:absolute;top:30px;left:0;right:0;text-align:center;font-size:13px;font-weight:700;padding:0 12px}
+#coach.ok{color:#7ee2a0}#coach.good{color:#bfe9ff}#coach.warn{color:#ffd166}#coach.bad{color:#ff7a8a}.lv button{flex:1;height:44px;border-radius:12px;border:0;background:#2a4a3a;font-weight:700;font-size:16px}.lv button.on{background:var(--gold);color:#222}
 .lt{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:12px 0}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{padding:6px 4px;text-align:center}
@@ -125,6 +127,7 @@ tr.me td:first-child{font-weight:700}
   <div id="stat" hidden></div>
   <div id="table">
     <div id="msg"></div>
+    <div id="coach" hidden></div>
     <div id="trick"></div>
     <div id="sumbox" hidden></div>
     <button class="ib" id="cntbtn" onclick="showTracker()" hidden style="position:absolute;bottom:8px;right:8px;height:34px;font-size:13px">🔍 Cartes</button>
@@ -275,6 +278,31 @@ function pick4(ST,seat){
   if(loses.length){const s=asc(loses);return s[s.length-1];}
   return asc(L)[0];
 }
+const cs=c=>c.s==='J'?JN[c.r][0]+'🃏':RK(c.r)+SU[c.s];
+const fx=v=>v.toFixed(1).replace('.',',');
+/* coach : évalue le coup du joueur par simulations (sans voir les mains cachées) */
+function coachEval(card){
+  const seat=0,tr=G.trump.s;
+  const L=legal(G.hands[seat],G.trick.map(t=>t.card),tr);
+  if(L.length<2)return null;
+  const unseen=unseenCards(G.hands[seat]);
+  const err=L.map(()=>0);let N=0;const t0=performance.now();
+  while(N<200){
+    const hs=sampleHands(seat,unseen);
+    L.forEach((c,k)=>{
+      const ST={n:G.n,trump:tr,bids:G.bids,won:G.won.slice(),hands:hs.map(h=>h.slice()),trick:[...G.trick,{seat,card:c}]};
+      ST.hands[seat]=ST.hands[seat].filter(x=>x.id!==c.id);
+      simRun(ST,(seat+1)%G.n);
+      err[k]+=Math.abs(G.bids[seat]-ST.won[seat]);
+    });
+    N++;
+    if(N>=12&&performance.now()-t0>900)break;
+  }
+  const e=err.map(v=>v/N);
+  let bi=0;for(let k=1;k<L.length;k++)if(e[k]<e[bi])bi=k;
+  const mi=L.findIndex(c=>c.id===card.id);
+  return {regret:Math.max(0,e[mi]-e[bi]),best:L[bi],mine:card};
+}
 /* niveau 5 : simulations (Monte-Carlo) */
 function sampleHands(seat,unseen){
   const n=G.n;
@@ -365,11 +393,11 @@ function botPick(seat){
 let G=null,gid=0,pending=null;
 const sleep=ms=>{const g=gid;return new Promise((res,rej)=>setTimeout(()=>g===gid?res():rej('abort'),ms));};
 const ask=()=>new Promise(res=>{pending=res;});
-const S={n:4,rounds:4,name:'Moi',touched:false,level:3,helper:false};
+const S={n:4,rounds:4,name:'Moi',touched:false,level:3,helper:false,coach:false};
 
 function newGame(){
   const bots=shuffle([...BOTS]).slice(0,S.n-1);
-  return {n:S.n,rounds:S.rounds,level:S.level,helper:S.helper,round:0,names:[S.name.trim()||'Moi',...bots],
+  return {n:S.n,rounds:S.rounds,level:S.level,helper:S.helper,coachOn:S.coach,coachNote:null,coachLog:[],coachScores:[],round:0,names:[S.name.trim()||'Moi',...bots],
     scores:Array(S.n).fill(0),dealer:Math.floor(Math.random()*S.n),phase:'wait',
     hands:[],bids:[],won:[],trick:[],turn:-1,trump:null,sel:null,msg:'',lastWinner:-1,forbidden:null,lastTrick:null};
 }
@@ -380,7 +408,7 @@ function deal(){
   G.hands=Array.from({length:G.n},()=>[]);
   deck.forEach((c,i)=>G.hands[(G.dealer+1+i)%G.n].push(c));
   G.meanP=deck.reduce((a,c)=>a+pCard(c,G.trump.s),0)/deck.length;
-  G.deck=deck.slice();G.played=[];G.voids=Array.from({length:G.n},()=>new Set());
+  G.coachLog=[];G.coachNote=null;G.deck=deck.slice();G.played=[];G.voids=Array.from({length:G.n},()=>new Set());
   G.bids=Array(G.n).fill(null);G.won=Array(G.n).fill(0);G.trick=[];G.sel=null;G.lastWinner=-1;G.lastTrick=null;
 }
 async function playGame(){
@@ -420,7 +448,20 @@ async function playRound(){
       const seat=(leader+j)%n;
       G.turn=seat;
       let card;
-      if(seat===0){G.msg='À toi de jouer';G.sel=null;render();card=await ask();}
+      if(seat===0){G.msg='À toi de jouer';G.sel=null;G.coachNote=null;render();card=await ask();
+        if(G.coachOn){
+          G.msg='Analyse de ton coup…';render();await sleep(40);
+          const ev=coachEval(card);
+          if(ev){
+            G.coachLog.push({t:t+1,played:ev.mine,best:ev.best,regret:ev.regret});
+            const r=ev.regret,loss=`−${fx(r)} pt attendu`;
+            G.coachNote=r<0.05?{tone:'ok',text:'✓ Meilleur coup'}
+              :r<0.25?{tone:'good',text:`👍 Bon coup (${loss})`}
+              :r<0.6?{tone:'warn',text:`⚠ Imprécis : ${loss}. Mieux : ${cs(ev.best)}`}
+              :{tone:'bad',text:`✗ Erreur : ${loss}. Mieux : ${cs(ev.best)}`};
+          }else G.coachNote={tone:'good',text:'Coup forcé'};
+        }
+      }
       else{G.msg=`${G.names[seat]} joue…`;render();await sleep(450);card=botPick(seat);}
       if(G.trick.length&&card.s!==G.trick[0].card.s)G.voids[seat].add(G.trick[0].card.s);
       G.played.push(card);
@@ -442,8 +483,20 @@ async function roundEnd(){
   const last=G.round===G.rounds;
   const rows=G.names.map((nm,i)=>{const p=Math.abs(G.bids[i]-G.won[i]);
     return `<tr class="${i===0?'me':''}"><td>${esc(nm)}</td><td>${G.bids[i]}</td><td>${G.won[i]}</td><td class="${p===0?'ok':''}">${p===0?'✓ 0':'+'+p}</td><td>${G.scores[i]}</td></tr>`;}).join('');
+  let coachHTML='';
+  if(G.coachOn){
+    const log=G.coachLog,tot=log.reduce((a,x)=>a+x.regret,0);
+    const score=Math.max(0,Math.round(100-25*tot));
+    G.coachScores.push(score);
+    const bad=log.filter(x=>x.regret>=0.25).sort((a,b)=>b.regret-a.regret).slice(0,3);
+    const top=log.filter(x=>x.regret<0.05).length;
+    coachHTML=`<h2 style="margin-top:16px">Ton jeu : ${score} / 100</h2>
+    <p>${log.length} coups évalués (hors coups forcés), dont ${top} meilleur${top>1?'s':''} coup${top>1?'s':''}.</p>
+    ${bad.map(x=>`<p>Pli ${x.t} : tu as joué <b>${cs(x.played)}</b>, <b>${cs(x.best)}</b> valait mieux (−${fx(x.regret)} pt attendu).</p>`).join('')}
+    <p style="opacity:.6;font-size:11.5px">Estimation par simulations, pas une vérité absolue : un écart inférieur à 0,2 pt est du bruit.</p>`;
+  }
   $('#ov').innerHTML=`<div class="ov"><div class="box"><h2>Manche ${G.round}/${G.rounds}</h2>
-  <table><tr><th>Joueur</th><th>Annonce</th><th>Plis</th><th>Pts</th><th>Total</th></tr>${rows}</table>
+  <table><tr><th>Joueur</th><th>Annonce</th><th>Plis</th><th>Pts</th><th>Total</th></tr>${rows}</table>${coachHTML}
   <button class="go" id="nx">${last?'Résultats finaux':'Manche suivante'}</button></div></div>`;
   $('#nx').onclick=()=>pending&&pending();
   await ask();$('#ov').innerHTML='';
@@ -455,6 +508,7 @@ function showEnd(){
   const win=order.filter(o=>o.s===best).map(o=>o.nm);
   $('#ov').innerHTML=`<div class="ov"><div class="box"><h2>Partie terminée</h2>
   <p>${win.includes(G.names[0])?'Bravo, tu gagnes ! 🎉':'Vainqueur : '+esc(win.join(', '))}</p>
+  ${G.coachOn&&G.coachScores.length?`<p>Score de jeu moyen : <b>${Math.round(G.coachScores.reduce((a,v)=>a+v,0)/G.coachScores.length)} / 100</b></p>`:''}
   <table>${rows}</table>
   <button class="go" onclick="showSetup()">Nouvelle partie</button></div></div>`;
 }
@@ -558,6 +612,8 @@ function render(){
     st.hidden=false;
     st.innerHTML=`<div class="l"><span>Annoncés : <b>${tot} / ${H}</b>${all?'':' <small>(en cours)</small>'}</span>${txt}</div>${l2}`;
   }
+  const cb=$('#coach');
+  if(G.coachNote){cb.hidden=false;cb.className=G.coachNote.tone;cb.textContent=G.coachNote.text;}else cb.hidden=true;
   // message
   const myTurn=G.phase==='play'&&G.turn===0;
   $('#msg').textContent=(myTurn&&G.sel!=null)?'Touche à nouveau la carte pour la jouer':G.msg;
@@ -604,6 +660,7 @@ function showSetup(){
   <div class="row"><span>Joueurs (toi + bots)</span><div class="step"><button onclick="chN(-1)">−</button><span>${S.n}</span><button onclick="chN(1)">+</button></div></div>
   <div class="row"><span>Manches</span><div class="step"><button onclick="chR(-1)">−</button><span>${S.rounds}</span><button onclick="chR(1)">+</button></div></div>
   <div class="row"><span>Aide au comptage<br><small style="opacity:.7">bouton « Cartes restantes » en jeu</small></span><button class="tg ${S.helper?'on':''}" onclick="S.helper=!S.helper;showSetup()">${S.helper?'Activée':'Désactivée'}</button></div>
+  <div class="row"><span>Coach<br><small style="opacity:.7">note chacun de tes coups</small></span><button class="tg ${S.coach?'on':''}" onclick="S.coach=!S.coach;showSetup()">${S.coach?'Activé':'Désactivé'}</button></div>
   <div style="margin:14px 0 6px">Niveau des bots : <b>${LEVELS[S.level-1][0]}</b></div>
   <div class="lv">${[1,2,3,4,5].map(i=>`<button class="${i===S.level?'on':''}" onclick="chL(${i})">${i}</button>`).join('')}</div>
   <p>${LEVELS[S.level-1][1]}</p>
