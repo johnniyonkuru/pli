@@ -98,6 +98,12 @@ button{font:inherit;color:inherit}
 #stat .l{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 #stat .l+.l{opacity:.85;font-size:12px;margin-top:1px}
 #stat .g{color:var(--gold);font-weight:700}#stat .w{color:#ff9aa6;font-weight:700}#stat .o{color:#7ee2a0;font-weight:700}
+.tk-row{display:flex;align-items:center;gap:2px;margin:4px 0}
+.tk-s{width:30px;flex:none;font-size:17px;text-align:center;line-height:1}.tk-s small{display:block;font-size:10px;opacity:.7;margin-top:2px}
+.tk-c{flex:1;min-width:0;height:34px;border-radius:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10.5px;font-weight:700;line-height:1.05}
+.tk-c.in{background:#fff;color:#111}.tk-c.in.red{color:#c8102e}.tk-c.out{background:#ffffff14;color:#ffffff55;text-decoration:line-through}
+.tk-c.mine{box-shadow:0 0 0 2px var(--gold)}.tk-c.blank{background:transparent}.tk-c i{font-size:8px;font-style:normal;opacity:.7}
+.tg{min-width:64px;height:40px;border-radius:12px;border:0;background:#2a4a3a;font-weight:700}.tg.on{background:var(--gold);color:#222}
 .lv{display:flex;gap:6px}.lv button{flex:1;height:44px;border-radius:12px;border:0;background:#2a4a3a;font-weight:700;font-size:16px}.lv button.on{background:var(--gold);color:#222}
 .lt{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:12px 0}
 table{width:100%;border-collapse:collapse;font-size:13px}
@@ -121,6 +127,7 @@ tr.me td:first-child{font-weight:700}
     <div id="msg"></div>
     <div id="trick"></div>
     <div id="sumbox" hidden></div>
+    <button class="ib" id="cntbtn" onclick="showTracker()" hidden style="position:absolute;bottom:8px;right:8px;height:34px;font-size:13px">🔍 Cartes</button>
   </div>
   <div id="bid" hidden></div>
   <div id="hand"></div>
@@ -358,11 +365,11 @@ function botPick(seat){
 let G=null,gid=0,pending=null;
 const sleep=ms=>{const g=gid;return new Promise((res,rej)=>setTimeout(()=>g===gid?res():rej('abort'),ms));};
 const ask=()=>new Promise(res=>{pending=res;});
-const S={n:4,rounds:4,name:'Moi',touched:false,level:3};
+const S={n:4,rounds:4,name:'Moi',touched:false,level:3,helper:false};
 
 function newGame(){
   const bots=shuffle([...BOTS]).slice(0,S.n-1);
-  return {n:S.n,rounds:S.rounds,level:S.level,round:0,names:[S.name.trim()||'Moi',...bots],
+  return {n:S.n,rounds:S.rounds,level:S.level,helper:S.helper,round:0,names:[S.name.trim()||'Moi',...bots],
     scores:Array(S.n).fill(0),dealer:Math.floor(Math.random()*S.n),phase:'wait',
     hands:[],bids:[],won:[],trick:[],turn:-1,trump:null,sel:null,msg:'',lastWinner:-1,forbidden:null,lastTrick:null};
 }
@@ -470,6 +477,36 @@ function showLast(){
   <p>Remporté par <b>${esc(G.names[lt.winner])}</b></p><div class="lt">${cards}</div>
   <button class="go alt" onclick="$('#ov').innerHTML=''">Fermer</button></div></div>`;
 }
+function showTracker(){
+  if(!G||!G.deck)return;
+  const tr=G.trump.s,cnt={},pl={},mi={};
+  const key=c=>c.s+c.r;
+  G.deck.forEach(c=>cnt[key(c)]=(cnt[key(c)]||0)+1);
+  G.played.forEach(c=>pl[key(c)]=(pl[key(c)]||0)+1);
+  G.hands[0].forEach(c=>mi[key(c)]=(mi[key(c)]||0)+1);
+  const has=s=>G.deck.some(c=>c.s===s);
+  const suits=[tr,...['S','H','C','D','J'].filter(s=>s!==tr&&has(s))];
+  let rows='',trumpLeft=0;
+  for(const s of suits){
+    const ranks=s==='J'?[3,2,1]:[14,13,12,11,10,9,8,7,6,5,4,3,2];
+    let left=0;
+    const cells=ranks.map(r=>{
+      const k=s+r,t=cnt[k]||0;
+      if(!t)return '<div class="tk-c blank"></div>';
+      const l=t-(pl[k]||0)-(mi[k]||0);left+=l;
+      const lab=s==='J'?JN[r][0]:RK(r);
+      return `<div class="tk-c ${l>0?'in':'out'}${isRed({s})?' red':''}${mi[k]?' mine':''}">${lab}${t>1?`<i>×${l}</i>`:''}</div>`;
+    }).join('');
+    if(s===tr)trumpLeft=left;
+    rows+=`<div class="tk-row"><div class="tk-s${isRed({s})?' red':''}" style="${isRed({s})?'color:#ff7a8a':''}">${SU[s]}<small>${left}</small></div>${cells}</div>`;
+  }
+  const voids=G.names.map((nm,i)=>i&&G.voids[i].size?`${esc(nm)} : plus de ${[...G.voids[i]].map(x=>SU[x]).join(' ')}`:'').filter(Boolean);
+  $('#ov').innerHTML=`<div class="ov" onclick="$('#ov').innerHTML=''"><div class="box"><h2>Cartes restantes</h2>
+  <p>Atout ${SU[tr]} : <b>${trumpLeft}</b> encore chez les adversaires.</p>${rows}
+  <p style="margin-top:10px"><b>Blanc</b> : encore en jeu chez les autres · <b style="color:var(--gold)">doré</b> : dans ta main · <b>barré</b> : déjà joué.</p>
+  ${voids.length?`<p>Couleurs que certains n'ont plus (non suivies) :<br>${voids.join('<br>')}</p>`:''}
+  <button class="go alt" onclick="$('#ov').innerHTML=''">Fermer</button></div></div>`;
+}
 function askQuit(){
   if(!G||!G.hands.length)return;
   $('#ov').innerHTML=`<div class="ov"><div class="box"><h2>Abandonner la partie ?</h2>
@@ -491,6 +528,7 @@ function render(){
   const n=G.n;
   $('#round').innerHTML=`<b>Manche ${G.round}/${G.rounds}</b><small>${G.hand} carte${G.hand>1?'s':''} · ${n} joueurs · ${LEVELS[G.level-1][0]}</small>`;
   $('#lastbtn').hidden=!G.lastTrick;
+  $('#cntbtn').hidden=!G.helper;
   const t=G.trump;
   $('#trump').innerHTML=`<span>Atout</span><div style="--cw:30px;margin-left:2px">${cardHTML(t)}</div>`;
   // joueurs
@@ -565,6 +603,7 @@ function showSetup(){
   <p>Annonce tes plis, réussis ton contrat : le moins de points gagne.</p>
   <div class="row"><span>Joueurs (toi + bots)</span><div class="step"><button onclick="chN(-1)">−</button><span>${S.n}</span><button onclick="chN(1)">+</button></div></div>
   <div class="row"><span>Manches</span><div class="step"><button onclick="chR(-1)">−</button><span>${S.rounds}</span><button onclick="chR(1)">+</button></div></div>
+  <div class="row"><span>Aide au comptage<br><small style="opacity:.7">bouton « Cartes restantes » en jeu</small></span><button class="tg ${S.helper?'on':''}" onclick="S.helper=!S.helper;showSetup()">${S.helper?'Activée':'Désactivée'}</button></div>
   <div style="margin:14px 0 6px">Niveau des bots : <b>${LEVELS[S.level-1][0]}</b></div>
   <div class="lv">${[1,2,3,4,5].map(i=>`<button class="${i===S.level?'on':''}" onclick="chL(${i})">${i}</button>`).join('')}</div>
   <p>${LEVELS[S.level-1][1]}</p>
